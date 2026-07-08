@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Chemistry AR: Chemical Bonds Adventure</title>
+<script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/aframe/build/aframe-ar.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: 'Segoe UI', Arial, sans-serif; background:#000; }
+
+  a-scene { display:none; }
+
+  /* ---------- Skrin Mula ---------- */
+  #startScreen {
+    position: fixed; inset: 0; z-index: 50;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: radial-gradient(circle at 50% 30%, #14213d 0%, #000814 100%);
+    color:#fff; text-align:center; padding: 20px; box-sizing:border-box;
+  }
+  #startScreen h1 {
+    font-size: 1.7em; margin-bottom: 10px; color:#ffd60a;
+    text-shadow: 0 0 12px rgba(255,214,10,0.7);
+  }
+  #startScreen p { color:#c9d6ff; max-width:340px; line-height:1.5; font-size:0.95em; }
+  #startBtn {
+    margin-top: 25px; padding: 16px 55px; font-size: 1.3em; font-weight:bold;
+    background: linear-gradient(135deg,#ff6b35,#f7c548); color:#111; border:none;
+    border-radius: 50px; cursor:pointer; box-shadow: 0 0 25px rgba(255,107,53,0.7);
+    letter-spacing:2px;
+  }
+  #startBtn:active { transform: scale(0.96); }
+  #loadingMsg { margin-top:16px; color:#8ecae6; font-size:0.85em; min-height:20px; }
+
+  /* ---------- Overlay semasa AR aktif ---------- */
+  #arUI { position: fixed; inset:0; z-index: 40; pointer-events:none; display:none; }
+  #scoreBar {
+    position:absolute; top:14px; left:50%; transform:translateX(-50%);
+    background: rgba(0,0,0,0.65); color:#ffd60a; padding:8px 22px; border-radius:20px;
+    font-weight:bold; font-size:1.1em; border:1px solid #ffd60a; pointer-events:auto;
+  }
+  #hint {
+    position:absolute; bottom:16px; left:50%; transform:translateX(-50%);
+    background: rgba(0,0,0,0.55); color:#fff; padding:6px 16px; border-radius:14px;
+    font-size:0.8em; max-width:85%; text-align:center;
+  }
+
+  /* ---------- Modal Kuiz ---------- */
+  #quizModal {
+    position:fixed; inset:0; z-index:60; display:none;
+    align-items:center; justify-content:center; background:rgba(0,0,0,0.75);
+  }
+  #quizBox {
+    background:#101935; border:2px solid #4cc9f0; border-radius:16px;
+    padding:22px; width:88%; max-width:380px; color:#fff; text-align:center;
+    box-shadow:0 0 30px rgba(76,201,240,0.5);
+  }
+  #quizBox h3 { margin:0 0 6px 0; color:#4cc9f0; font-size:1.05em; }
+  #quizQuestion { font-size:1em; line-height:1.4; margin:12px 0 18px 0; }
+  .optionBtn {
+    display:block; width:100%; margin:8px 0; padding:12px; font-size:0.95em;
+    border-radius:10px; border:2px solid #4cc9f0; background:#0a1128; color:#fff;
+    cursor:pointer;
+  }
+  .optionBtn:active { transform: scale(0.97); }
+  #feedback { margin-top:12px; font-weight:bold; font-size:0.95em; min-height:22px; }
+  .correctFB { color:#57cc99; }
+  .wrongFB { color:#ff595e; }
+  #closeQuizBtn {
+    margin-top:14px; padding:10px 26px; border:none; border-radius:20px;
+    background:#4cc9f0; color:#000; font-weight:bold; cursor:pointer; display:none;
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= SKRIN MULA ================= -->
+<div id="startScreen">
+  <h1>Chemistry AR: Chemical Bonds Adventure</h1>
+  <p>Terokai Ikatan Kimia dalam Augmented Reality! Cari objek 3D terapung di sekeliling anda, klik untuk menjawab soalan dan kumpul skor anda.</p>
+  <button id="startBtn">MULA</button>
+  <div id="loadingMsg"></div>
+</div>
+
+<!-- ================= OVERLAY AR ================= -->
+<div id="arUI">
+  <div id="scoreBar">Skor: 0</div>
+  <div id="hint">Gerakkan telefon anda dan klik objek 3D untuk menjawab soalan</div>
+</div>
+
+<!-- ================= MODAL KUIZ ================= -->
+<div id="quizModal">
+  <div id="quizBox">
+    <h3 id="quizTitle">Soalan</h3>
+    <div id="quizQuestion"></div>
+    <div id="optionsContainer"></div>
+    <div id="feedback"></div>
+    <button id="closeQuizBtn">TUTUP</button>
+  </div>
+</div>
+
+<!-- ================= SCENE A-FRAME / AR.js ================= -->
+<a-scene
+  vr-mode-ui="enabled: false"
+  arjs="sourceType: webcam; debugUIEnabled: false; trackingMethod: best;"
+  renderer="logarithmicDepthBuffer: true; antialias: true;"
+  embedded>
+
+  <a-camera gps-camera rotation-reader>
+    <a-entity cursor="rayOrigin: mouse" raycaster="objects: .clickable; far: 60;"></a-entity>
+  </a-camera>
+
+  <!-- Objek 1: NaCl - Ikatan Ion (Oren) -->
+  <a-sphere id="objNaCl" class="clickable" data-id="NaCl"
+    radius="1.6" color="#FF8C00" metalness="0.3" roughness="0.4"
+    gps-entity-place="latitude: 0; longitude: 0;"
+    animation__rot="property: rotation; to: 0 360 0; loop: true; dur: 9000; easing: linear"
+    animation__float="property: position; dir: alternate; loop: true; dur: 1800; easing: easeInOutSine; to: 0 0.6 0">
+    <a-text value="NaCl" align="center" color="#FFFFFF" width="6" position="0 0 1.7" side="double"></a-text>
+    <a-text value="Ikatan Ion" align="center" color="#FFF3B0" width="4" position="0 -0.9 1.7" side="double"></a-text>
+  </a-sphere>
+
+  <!-- Objek 2: H2O - Ikatan Kovalen Tunggal (Biru) -->
+  <a-sphere id="objH2O" class="clickable" data-id="H2O"
+    radius="1.6" color="#1E90FF" metalness="0.3" roughness="0.4"
+    gps-entity-place="latitude: 0; longitude: 0;"
+    animation__rot="property: rotation; to: 0 -360 0; loop: true; dur: 8000; easing: linear"
+    animation__float="property: position; dir: alternate; loop: true; dur: 2000; easing: easeInOutSine; to: 0 0.6 0">
+    <a-text value="H2O" align="center" color="#FFFFFF" width="6" position="0 0 1.7" side="double"></a-text>
+    <a-text value="Ikatan Kovalen Tunggal" align="center" color="#D0F4FF" width="3.2" position="0 -0.9 1.7" side="double"></a-text>
+  </a-sphere>
+
+  <!-- Objek 3: CO2 - Ikatan Kovalen Ganda Dua (Hijau) -->
+  <a-sphere id="objCO2" class="clickable" data-id="CO2"
+    radius="1.6" color="#2ECC71" metalness="0.3" roughness="0.4"
+    gps-entity-place="latitude: 0; longitude: 0;"
+    animation__rot="property: rotation; to: 0 360 0; loop: true; dur: 10000; easing: linear"
+    animation__float="property: position; dir: alternate; loop: true; dur: 2200; easing: easeInOutSine; to: 0 0.6 0">
+    <a-text value="CO2" align="center" color="#FFFFFF" width="6" position="0 0 1.7" side="double"></a-text>
+    <a-text value="Ikatan Kovalen Ganda Dua" align="center" color="#D8FFE0" width="2.8" position="0 -0.9 1.7" side="double"></a-text>
+  </a-sphere>
+
+</a-scene>
+
+<script>
+/* ============================================================
+   DATA SOALAN
+   ============================================================ */
+const QUIZ_DATA = {
+  NaCl: {
+    title: "Ikatan Ion",
+    question: "Apakah jenis ikatan yang terbentuk dalam sebatian Natrium Klorida (NaCl)?",
+    options: ["Ikatan Kovalen", "Ikatan Ion", "Ikatan Logam"],
+    answer: "Ikatan Ion"
+  },
+  H2O: {
+    title: "Ikatan Kovalen Tunggal",
+    question: "Berapakah bilangan ikatan kovalen tunggal yang terbentuk dalam molekul air (H2O)?",
+    options: ["1", "2", "3"],
+    answer: "2"
+  },
+  CO2: {
+    title: "Ikatan Kovalen Ganda Dua",
+    question: "Dalam Karbon Dioksida (CO2), atom Karbon berkongsi berapa pasang elektron dengan setiap atom Oksigen?",
+    options: ["1 pasang", "2 pasang", "3 pasang"],
+    answer: "2 pasang"
+  }
+};
+
+let score = 0;
+const answered = { NaCl: false, H2O: false, CO2: false };
+
+/* ============================================================
+   BUNYI 'TING' (betul) & BUNYI SALAH — dijana terus, tiada fail luar
+   ============================================================ */
+function playTone(freq, duration, type) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+  } catch (e) { /* audio tidak disokong, abaikan */ }
+}
+function playCorrectSound() {
+  playTone(880, 0.15, "sine");
+  setTimeout(() => playTone(1318, 0.2, "sine"), 150); // ting-ting
+}
+function playWrongSound() {
+  playTone(180, 0.35, "sawtooth");
+}
+
+/* ============================================================
+   KIRA OFFSET GPS (untuk letak objek beberapa meter dari pengguna)
+   ============================================================ */
+function offsetLatLon(lat, lon, distanceMeters, bearingDeg) {
+  const R = 6378137;
+  const brng = bearingDeg * Math.PI / 180;
+  const latRad = lat * Math.PI / 180;
+  const lonRad = lon * Math.PI / 180;
+  const newLat = Math.asin(
+    Math.sin(latRad) * Math.cos(distanceMeters / R) +
+    Math.cos(latRad) * Math.sin(distanceMeters / R) * Math.cos(brng)
+  );
+  const newLon = lonRad + Math.atan2(
+    Math.sin(brng) * Math.sin(distanceMeters / R) * Math.cos(latRad),
+    Math.cos(distanceMeters / R) - Math.sin(latRad) * Math.sin(newLat)
+  );
+  return { lat: newLat * 180 / Math.PI, lon: newLon * 180 / Math.PI };
+}
+
+/* ============================================================
+   MULAKAN AR SELEPAS KLIK 'MULA'
+   ============================================================ */
+document.getElementById("startBtn").addEventListener("click", () => {
+  const loadingMsg = document.getElementById("loadingMsg");
+  loadingMsg.textContent = "Meminta kebenaran lokasi & kamera...";
+
+  if (!navigator.geolocation) {
+    loadingMsg.textContent = "Peranti anda tidak menyokong GPS. Sila cuba peranti mudah alih.";
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude;
+      const lon = pos.coords.longitude;
+
+      // Letakkan 3 objek pada 3 arah berbeza, jarak ~8 meter
+      const posNaCl = offsetLatLon(lat, lon, 8, 0);    // Utara
+      const posH2O  = offsetLatLon(lat, lon, 8, 120);  // Tenggara
+      const posCO2  = offsetLatLon(lat, lon, 8, 240);  // Baratdaya
+
+      document.querySelector("#objNaCl").setAttribute("gps-entity-place",
+        `latitude: ${posNaCl.lat}; longitude: ${posNaCl.lon};`);
+      document.querySelector("#objH2O").setAttribute("gps-entity-place",
+        `latitude: ${posH2O.lat}; longitude: ${posH2O.lon};`);
+      document.querySelector("#objCO2").setAttribute("gps-entity-place",
+        `latitude: ${posCO2.lat}; longitude: ${posCO2.lon};`);
+
+      // Papar scene, sembunyi skrin mula
+      document.getElementById("startScreen").style.display = "none";
+      document.querySelector("a-scene").style.display = "block";
+      document.getElementById("arUI").style.display = "block";
+
+      attachClickListeners();
+    },
+    (err) => {
+      loadingMsg.textContent =
+        "Gagal mendapatkan lokasi (" + err.message + "). Pastikan GPS & kebenaran lokasi dihidupkan, kemudian cuba lagi.";
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+  );
+});
+
+/* ============================================================
+   KLIK OBJEK 3D -> BUKA KUIZ
+   ============================================================ */
+function attachClickListeners() {
+  ["objNaCl", "objH2O", "objCO2"].forEach((id) => {
+    const el = document.querySelector("#" + id);
+    el.addEventListener("click", () => {
+      const key = el.getAttribute("data-id");
+      if (answered[key]) {
+        openQuiz(key, true); // dah dijawab, papar semula tanpa mengira markah
+      } else {
+        openQuiz(key, false);
+      }
+    });
+  });
+}
+
+function openQuiz(key, alreadyAnswered) {
+  const data = QUIZ_DATA[key];
+  document.getElementById("quizTitle").textContent = data.title;
+  document.getElementById("quizQuestion").textContent = data.question;
+  document.getElementById("feedback").textContent = alreadyAnswered
+    ? "Anda sudah menjawab soalan ini dengan betul. ✅"
+    : "";
+  document.getElementById("feedback").className = "";
+  document.getElementById("closeQuizBtn").style.display = alreadyAnswered ? "inline-block" : "none";
+
+  const optionsContainer = document.getElementById("optionsContainer");
+  optionsContainer.innerHTML = "";
+
+  if (!alreadyAnswered) {
+    data.options.forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.className = "optionBtn";
+      btn.textContent = opt;
+      btn.addEventListener("click", () => checkAnswer(key, opt, btn));
+      optionsContainer.appendChild(btn);
+    });
+  }
+
+  document.getElementById("quizModal").style.display = "flex";
+}
+
+function checkAnswer(key, chosen, btnEl) {
+  const data = QUIZ_DATA[key];
+  const feedbackEl = document.getElementById("feedback");
+  const allBtns = document.querySelectorAll(".optionBtn");
+  allBtns.forEach((b) => b.disabled = true);
+
+  if (chosen === data.answer) {
+    score += 10;
+    document.getElementById("scoreBar").textContent = "Skor: " + score;
+    feedbackEl.textContent = "Betul! Syabas! 🎉 (+10 mata)";
+    feedbackEl.className = "correctFB";
+    btnEl.style.background = "#1b5e20";
+    answered[key] = true;
+    playCorrectSound();
+  } else {
+    feedbackEl.textContent = "Kurang tepat. Jawapan yang betul ialah: " + data.answer;
+    feedbackEl.className = "wrongFB";
+    btnEl.style.background = "#7a0000";
+    playWrongSound();
+  }
+  document.getElementById("closeQuizBtn").style.display = "inline-block";
+}
+
+document.getElementById("closeQuizBtn").addEventListener("click", () => {
+  document.getElementById("quizModal").style.display = "none";
+});
+</script>
+
+</body>
+</html>
